@@ -1,0 +1,713 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Kayıp Dostlar: Uzay Kurtarma</title>
+    <style>
+        :root {
+            --primary: #00f2ff;
+            --secondary: #ff00ea;
+            --bg: #050510;
+            --panel: rgba(20, 20, 40, 0.85);
+        }
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            background: var(--bg); color: white; font-family: 'Segoe UI', sans-serif;
+            overflow: hidden; user-select: none; touch-action: none;
+        }
+        canvas { display: block; }
+        
+        #ui-layer {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none; z-index: 10;
+        }
+        .screen {
+            position: absolute; inset: 0; display: flex; flex-direction: column;
+            align-items: center; justify-content: center; background: rgba(0,0,0,0.8);
+            pointer-events: auto; backdrop-filter: blur(8px); transition: opacity 0.3s;
+        }
+        .hidden { display: none !important; }
+        .panel {
+            background: var(--panel); border: 2px solid var(--primary);
+            padding: 30px; border-radius: 20px; text-align: center;
+            box-shadow: 0 0 30px rgba(0, 242, 255, 0.3); min-width: 320px;
+        }
+        h1 { margin: 0 0 10px; color: var(--primary); letter-spacing: 2px; text-transform: uppercase; }
+        .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 20px 0; text-align: left; }
+        
+        button {
+            background: transparent; border: 1px solid var(--primary); color: var(--primary);
+            padding: 12px 24px; margin: 8px; font-size: 1rem; cursor: pointer;
+            text-transform: uppercase; transition: 0.2s; border-radius: 8px; font-weight: bold;
+        }
+        button:hover { background: var(--primary); color: black; box-shadow: 0 0 15px var(--primary); }
+
+        #hud {
+            position: absolute; top: 20px; left: 20px; right: 20px;
+            display: flex; justify-content: space-between; pointer-events: none;
+        }
+        .hud-box { display: flex; flex-direction: column; gap: 5px; }
+        .bar-bg { width: 180px; height: 14px; background: rgba(255,255,255,0.1); border-radius: 7px; overflow: hidden; border: 1px solid rgba(255,255,255,0.2); }
+        .bar-fill { height: 100%; width: 100%; transition: width 0.1s linear; }
+        #hp-bar { background: linear-gradient(90deg, #ff3e3e, #ff7676); }
+        #sh-bar { background: linear-gradient(90deg, #3e9cff, #76bfff); }
+        #dash-bar { height: 4px; background: var(--primary); width: 0%; }
+        .label { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 1px; opacity: 0.8; }
+        
+        #upgrade-screen .cards { display: flex; gap: 15px; margin-top: 20px; }
+        .card { 
+            border: 1px solid var(--secondary); padding: 15px; width: 140px; 
+            cursor: pointer; border-radius: 12px; transition: 0.3s; background: rgba(255, 0, 234, 0.05);
+        }
+        .card:hover { background: var(--secondary); color: white; transform: translateY(-10px); }
+        .card small { display: block; margin-top: 5px; opacity: 0.8; font-size: 0.75rem; }
+
+        /* Mobile Controls */
+        #mobile-controls {
+            position: absolute; bottom: 40px; left: 0; width: 100%;
+            display: none; justify-content: space-between; padding: 0 40px; box-sizing: border-box;
+        }
+        .joy-pad { width: 120px; height: 120px; background: rgba(255,255,255,0.1); border-radius: 50%; border: 2px solid rgba(255,255,255,0.2); position: relative; }
+        .joy-stick { width: 50px; height: 50px; background: white; border-radius: 50%; position: absolute; top: 35px; left: 35px; opacity: 0.5; }
+        .btn-circle { width: 80px; height: 80px; background: var(--secondary); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; opacity: 0.6; }
+    </style>
+</head>
+<body>
+
+<div id="ui-layer">
+    <div id="hud" class="hidden">
+        <div class="hud-box">
+            <div class="label">Gövde Dayanıklılığı</div>
+            <div class="bar-bg"><div id="hp-bar" class="bar-fill"></div></div>
+            <div class="label">Enerji Kalkanı</div>
+            <div class="bar-bg"><div id="sh-bar" class="bar-fill"></div></div>
+            <div class="label">Atılma (Shift)</div>
+            <div class="bar-bg" style="height:4px"><div id="dash-bar" class="bar-fill"></div></div>
+        </div>
+        <div class="hud-box" style="text-align: right;">
+            <div id="friend-txt" style="font-size: 1.4rem; color: #fbff00; font-weight: bold;">DOSTLAR: 0 / 5</div>
+            <div id="score-txt">Puan: 0</div>
+            <div id="wave-txt" style="color: var(--secondary);">Dalga: 1</div>
+        </div>
+    </div>
+
+    <div id="start-screen" class="screen">
+        <div class="panel">
+            <h1>KAYIP DOSTLAR</h1>
+            <p>Uzay Boşluğundaki Arkadaşlarını Kurtar</p>
+            <div style="margin: 20px 0;">Zorluk Seçin:</div>
+            <button onclick="game.init('easy')">KOLAY</button>
+            <button onclick="game.init('normal')">NORMAL</button>
+            <button onclick="game.init('hard')">ZOR</button>
+            <div style="font-size: 0.8rem; margin-top: 20px; opacity: 0.6;">
+                WASD: Hareket | Fare: Nişan & Ateş | Shift: Atılma | P: Duraklat
+            </div>
+        </div>
+    </div>
+
+    <div id="upgrade-screen" class="screen hidden">
+        <div class="panel">
+            <h2>GELİŞTİRME SEÇİN</h2>
+            <div class="cards" id="upgrade-options"></div>
+        </div>
+    </div>
+
+    <div id="game-over-screen" class="screen hidden">
+        <div class="panel">
+            <h1 id="end-title">GEMİ İMHAA EDİLDİ</h1>
+            <div class="stats-grid">
+                <span>Skor:</span> <span id="res-score">0</span>
+                <span>Kurtarılan:</span> <span id="res-friends">0</span>
+                <span>Dalga:</span> <span id="res-wave">0</span>
+            </div>
+            <button onclick="location.reload()">TEKRAR DENE</button>
+        </div>
+    </div>
+
+    <div id="pause-screen" class="screen hidden">
+        <div class="panel">
+            <h1>DURAKLATILDI</h1>
+            <button onclick="game.togglePause()">DEVAM ET</button>
+            <button onclick="location.reload()">ANA MENÜ</button>
+        </div>
+    </div>
+</div>
+
+<div id="mobile-controls">
+    <div class="joy-pad" id="joy-move"><div class="joy-stick"></div></div>
+    <div class="btn-circle" id="btn-dash">DASH</div>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+/**
+ * SES SİSTEMİ (Web Audio API)
+ */
+const AudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+const Sfx = {
+    play(freq, type, duration, vol=0.1) {
+        if(AudioCtx.state === 'suspended') AudioCtx.resume();
+        const osc = AudioCtx.createOscillator();
+        const gain = AudioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, AudioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(10, AudioCtx.currentTime + duration);
+        gain.gain.setValueAtTime(vol, AudioCtx.currentTime);
+        gain.gain.linearRampToValueAtTime(0, AudioCtx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(AudioCtx.destination);
+        osc.start();
+        osc.stop(AudioCtx.currentTime + duration);
+    },
+    shoot() { this.play(800, 'square', 0.1, 0.05); },
+    hit() { this.play(200, 'sawtooth', 0.2, 0.1); },
+    explode() { this.play(100, 'sawtooth', 0.5, 0.2); },
+    rescue() { this.play(1200, 'sine', 0.4, 0.1); }
+};
+
+/**
+ * OYUN MOTORU VE MANTIK
+ */
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+const game = {
+    running: false,
+    paused: false,
+    width: 0,
+    height: 0,
+    tick: 0,
+    score: 0,
+    wave: 1,
+    friendsRescued: 0,
+    totalFriendsNeeded: 10,
+    difficulty: 'normal',
+    shake: 0,
+    
+    // Entities
+    player: null,
+    bullets: [],
+    enemies: [],
+    friends: [],
+    particles: [],
+    enemyBullets: [],
+    boss: null,
+
+    init(diff) {
+        this.difficulty = diff;
+        this.resize();
+        window.addEventListener('resize', () => this.resize());
+        this.player = new Player();
+        this.running = true;
+        document.getElementById('start-screen').classList.add('hidden');
+        document.getElementById('hud').classList.remove('hidden');
+        this.spawnWave();
+        this.loop();
+    },
+
+    resize() {
+        this.width = window.innerWidth;
+        this.height = window.innerHeight;
+        canvas.width = this.width * window.devicePixelRatio;
+        canvas.height = this.height * window.devicePixelRatio;
+        canvas.style.width = this.width + 'px';
+        canvas.style.height = this.height + 'px';
+        ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+    },
+
+    spawnWave() {
+        const count = 3 + this.wave * 2;
+        for(let i=0; i<count; i++) this.enemies.push(new Enemy());
+        if(this.friendsRescued < this.totalFriendsNeeded) {
+            this.friends.push(new Friend());
+        }
+    },
+
+    spawnBoss() {
+        this.boss = new Boss();
+    },
+
+    update(dt) {
+        if(this.paused || !this.running) return;
+        this.tick++;
+
+        if(this.shake > 0) this.shake *= 0.9;
+
+        this.player.update(dt);
+        
+        // Bullets
+        this.bullets.forEach((b, i) => {
+            b.update(dt);
+            if(b.life <= 0) this.bullets.splice(i, 1);
+        });
+
+        this.enemyBullets.forEach((b, i) => {
+            b.update(dt);
+            if(b.life <= 0) this.enemyBullets.splice(i, 1);
+            // Collision with player
+            if(dist(b.x, b.y, this.player.x, this.player.y) < 15) {
+                this.player.takeDamage(10);
+                this.enemyBullets.splice(i, 1);
+            }
+        });
+
+        // Enemies
+        this.enemies.forEach((e, i) => {
+            e.update(dt, this.player);
+            // Bullet hit enemy
+            this.bullets.forEach((b, bi) => {
+                if(dist(e.x, e.y, b.x, b.y) < e.size) {
+                    e.hp -= this.player.damage;
+                    this.bullets.splice(bi, 1);
+                    this.spawnParticles(e.x, e.y, '#ff00ea', 3);
+                    if(e.hp <= 0) {
+                        this.score += 100;
+                        this.enemies.splice(i, 1);
+                        this.spawnParticles(e.x, e.y, '#ff00ea', 15);
+                        Sfx.explode();
+                    }
+                }
+            });
+            // Player hit enemy
+            if(dist(e.x, e.y, this.player.x, this.player.y) < e.size + 15) {
+                this.player.takeDamage(20);
+            }
+        });
+
+        // Friends
+        this.friends.forEach((f, i) => {
+            f.update(dt);
+            if(dist(f.x, f.y, this.player.x, this.player.y) < 30) {
+                this.friends.splice(i, 1);
+                this.friendsRescued++;
+                this.score += 500;
+                Sfx.rescue();
+                this.updateHUD();
+                if(this.friendsRescued >= this.totalFriendsNeeded) {
+                    this.spawnBoss();
+                }
+            }
+        });
+
+        // Boss
+        if(this.boss) {
+            this.boss.update(dt, this.player);
+            this.bullets.forEach((b, bi) => {
+                if(dist(this.boss.x, this.boss.y, b.x, b.y) < 60) {
+                    this.boss.hp -= this.player.damage;
+                    this.bullets.splice(bi, 1);
+                    this.shake = 5;
+                    if(this.boss.hp <= 0) {
+                        this.victory();
+                    }
+                }
+            });
+        }
+
+        // Particles
+        this.particles.forEach((p, i) => {
+            p.update(dt);
+            if(p.life <= 0) this.particles.splice(i, 1);
+        });
+
+        // Wave logic
+        if(this.enemies.length === 0 && !this.boss && this.friendsRescued < this.totalFriendsNeeded) {
+            this.showUpgrade();
+        }
+
+        this.updateHUD();
+    },
+
+    draw() {
+        ctx.fillStyle = '#050510';
+        ctx.fillRect(0, 0, this.width, this.height);
+
+        // Parallax stars
+        ctx.fillStyle = 'white';
+        for(let i=0; i<50; i++) {
+            let x = (Math.sin(i) * 5000 + this.tick * (i%3+1) * 0.2) % this.width;
+            let y = (Math.cos(i) * 5000) % this.height;
+            ctx.globalAlpha = (i % 5) / 5;
+            ctx.fillRect(x, y, 2, 2);
+        }
+        ctx.globalAlpha = 1;
+
+        ctx.save();
+        if(this.shake > 0) {
+            ctx.translate(Math.random()*this.shake - this.shake/2, Math.random()*this.shake - this.shake/2);
+        }
+
+        this.particles.forEach(p => p.draw());
+        this.friends.forEach(f => f.draw());
+        this.enemies.forEach(e => e.draw());
+        this.enemyBullets.forEach(b => b.draw());
+        this.bullets.forEach(b => b.draw());
+        if(this.boss) this.boss.draw();
+        this.player.draw();
+
+        ctx.restore();
+    },
+
+    loop() {
+        this.update(0.016);
+        this.draw();
+        if(this.running) requestAnimationFrame(() => this.loop());
+    },
+
+    updateHUD() {
+        document.getElementById('hp-bar').style.width = this.player.hp + '%';
+        document.getElementById('sh-bar').style.width = this.player.shield + '%';
+        document.getElementById('dash-bar').style.width = (this.player.dashCd / this.player.dashMax) * 100 + '%';
+        document.getElementById('friend-txt').innerText = `DOSTLAR: ${this.friendsRescued} / ${this.totalFriendsNeeded}`;
+        document.getElementById('score-txt').innerText = `Puan: ${this.score}`;
+        document.getElementById('wave-txt').innerText = `Dalga: ${this.wave}`;
+    },
+
+    spawnParticles(x, y, color, count) {
+        for(let i=0; i<count; i++) this.particles.push(new Particle(x, y, color));
+    },
+
+    showUpgrade() {
+        this.paused = true;
+        const upDiv = document.getElementById('upgrade-options');
+        upDiv.innerHTML = '';
+        const options = [
+            {n: 'Hızlı Ateş', d: 'Ateş hızı %20 artar', f: () => this.player.fireRate *= 0.8},
+            {n: 'Kalkan Gücü', d: 'Kalkan kapasitesi +20', f: () => this.player.maxShield += 20},
+            {n: 'Gövde Onarımı', d: 'Canı full tazeler', f: () => this.player.hp = 100},
+            {n: 'Yıkıcı Mermi', d: 'Hasar %25 artar', f: () => this.player.damage *= 1.25}
+        ].sort(() => Math.random() - 0.5).slice(0, 3);
+
+        options.forEach(o => {
+            const card = document.createElement('div');
+            card.className = 'card';
+            card.innerHTML = `<strong>${o.n}</strong><small>${o.d}</small>`;
+            card.onclick = () => {
+                o.f();
+                this.wave++;
+                this.paused = false;
+                document.getElementById('upgrade-screen').classList.add('hidden');
+                this.spawnWave();
+            };
+            upDiv.appendChild(card);
+        });
+        document.getElementById('upgrade-screen').classList.remove('hidden');
+    },
+
+    gameOver() {
+        this.running = false;
+        document.getElementById('end-title').innerText = "GEMİ İMHAA EDİLDİ";
+        document.getElementById('res-score').innerText = this.score;
+        document.getElementById('res-friends').innerText = this.friendsRescued;
+        document.getElementById('res-wave').innerText = this.wave;
+        document.getElementById('game-over-screen').classList.remove('hidden');
+    },
+
+    victory() {
+        this.running = false;
+        document.getElementById('end-title').innerText = "ZAFER! ARKADAŞLARIN GÜVENDE";
+        document.getElementById('end-title').style.color = "#00f2ff";
+        document.getElementById('res-score').innerText = this.score;
+        document.getElementById('res-friends').innerText = this.friendsRescued;
+        document.getElementById('res-wave').innerText = "TAMAMLANDI";
+        document.getElementById('game-over-screen').classList.remove('hidden');
+    },
+
+    togglePause() {
+        this.paused = !this.paused;
+        document.getElementById('pause-screen').classList.toggle('hidden', !this.paused);
+    }
+};
+
+/**
+ * ENTITY SINIFLARI
+ */
+class Player {
+    constructor() {
+        this.x = game.width/2; this.y = game.height/2;
+        this.vx = 0; this.vy = 0;
+        this.angle = 0;
+        this.hp = 100; this.shield = 100; this.maxShield = 100;
+        this.accel = 0.5; this.friction = 0.94;
+        this.fireRate = 250; this.lastFire = 0;
+        this.dashCd = 2000; this.dashMax = 2000; this.lastDash = 0;
+        this.damage = 10;
+        this.invul = 0;
+    }
+
+    update(dt) {
+        if(keys['w'] || keys['ArrowUp']) this.vy -= this.accel;
+        if(keys['s'] || keys['ArrowDown']) this.vy += this.accel;
+        if(keys['a'] || keys['ArrowLeft']) this.vx -= this.accel;
+        if(keys['d'] || keys['ArrowRight']) this.vx += this.accel;
+
+        if(keys[' '] || mouse.down) this.shoot();
+        if(keys['Shift'] && Date.now() - this.lastDash > this.dashMax) this.dash();
+
+        this.vx *= this.friction;
+        this.vy *= this.friction;
+        this.x += this.vx;
+        this.y += this.vy;
+
+        // Wall bounce
+        if(this.x < 0 || this.x > game.width) this.vx *= -1;
+        if(this.y < 0 || this.y > game.height) this.vy *= -1;
+
+        this.angle = Math.atan2(mouse.y - this.y, mouse.x - this.x);
+        
+        if(this.invul > 0) this.invul -= dt * 1000;
+        this.dashCd = Math.min(this.dashMax, Date.now() - this.lastDash);
+
+        // Shield regen
+        if(this.shield < this.maxShield) this.shield += 0.05;
+
+        // Trail
+        if(game.tick % 2 === 0) game.spawnParticles(this.x - Math.cos(this.angle)*15, this.y - Math.sin(this.angle)*15, '#00f2ff', 1);
+    }
+
+    shoot() {
+        if(Date.now() - this.lastFire > this.fireRate) {
+            game.bullets.push(new Bullet(this.x, this.y, this.angle, true));
+            Sfx.shoot();
+            this.lastFire = Date.now();
+        }
+    }
+
+    dash() {
+        this.vx += Math.cos(this.angle) * 15;
+        this.vy += Math.sin(this.angle) * 15;
+        this.lastDash = Date.now();
+        this.invul = 500;
+        game.spawnParticles(this.x, this.y, 'white', 10);
+    }
+
+    takeDamage(amt) {
+        if(this.invul > 0) return;
+        game.shake = 10;
+        Sfx.hit();
+        if(this.shield > 0) {
+            this.shield -= amt;
+            if(this.shield < 0) { this.hp += this.shield; this.shield = 0; }
+        } else {
+            this.hp -= amt;
+        }
+        this.invul = 500;
+        if(this.hp <= 0) game.gameOver();
+    }
+
+    draw() {
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        ctx.rotate(this.angle);
+        
+        // Ship Body
+        ctx.fillStyle = this.invul > 0 ? 'white' : '#00f2ff';
+        ctx.beginPath();
+        ctx.moveTo(20, 0); ctx.lineTo(-10, -12); ctx.lineTo(-10, 12); ctx.closePath();
+        ctx.fill();
+
+        // Cockpit
+        ctx.fillStyle = '#050510';
+        ctx.fillRect(0, -4, 8, 8);
+
+        // Shield Aura
+        if(this.shield > 0) {
+            ctx.strokeStyle = `rgba(62, 156, 255, ${this.shield/100})`;
+            ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.arc(0, 0, 25, 0, Math.PI*2); ctx.stroke();
+        }
+        ctx.restore();
+    }
+}
+
+class Enemy {
+    constructor() {
+        this.x = Math.random() < 0.5 ? -50 : game.width + 50;
+        this.y = Math.random() * game.height;
+        this.type = Math.random() > 0.7 ? 'shooter' : 'chaser';
+        this.hp = 20;
+        this.size = 18;
+        this.speed = (Math.random() * 1 + 1) * (game.difficulty === 'hard' ? 1.5 : 1);
+        this.angle = 0;
+    }
+
+    update(dt, player) {
+        this.angle = Math.atan2(player.y - this.y, player.x - this.x);
+        
+        if(this.type === 'chaser') {
+            this.x += Math.cos(this.angle) * this.speed;
+            this.y += Math.sin(this.angle) * this.speed;
+        } else {
+            // Shooter behavior: mantain distance
+            const d = dist(this.x, this.y, player.x, player.y);
+            if(d > 250) {
+                this.x += Math.cos(this.angle) * this.speed;
+                this.y += Math.sin(this.angle) * this.speed;
+            }
+            if(game.tick % 120 === 0) {
+                game.enemyBullets.push(new Bullet(this.x, this.y, this.angle, false));
+            }
+        }
+    }
+
+    draw() {
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        ctx.rotate(this.angle);
+        ctx.fillStyle = this.type === 'shooter' ? '#ffea00' : '#ff00ea';
+        ctx.beginPath();
+        ctx.moveTo(15, 0); ctx.lineTo(-15, -12); ctx.lineTo(-15, 12); ctx.closePath();
+        ctx.fill();
+        // Glow
+        ctx.shadowBlur = 10; ctx.shadowColor = ctx.fillStyle;
+        ctx.stroke();
+        ctx.restore();
+    }
+}
+
+class Boss {
+    constructor() {
+        this.x = game.width / 2;
+        this.y = -200;
+        this.targetY = 150;
+        this.hp = 1000 * (game.difficulty === 'hard' ? 2 : 1);
+        this.maxHp = this.hp;
+        this.phase = 1;
+        this.angle = 0;
+    }
+
+    update(dt, player) {
+        if(this.y < this.targetY) this.y += 2;
+        this.angle += 0.02;
+
+        // Attack Phase 1: Spiral
+        if(game.tick % 10 === 0) {
+            game.enemyBullets.push(new Bullet(this.x, this.y, this.angle, false));
+            game.enemyBullets.push(new Bullet(this.x, this.y, this.angle + Math.PI, false));
+        }
+
+        // Attack Phase 2: Targeted (Lower HP)
+        if(this.hp < this.maxHp * 0.5 && game.tick % 60 === 0) {
+            const pAngle = Math.atan2(player.y - this.y, player.x - this.x);
+            for(let i=-0.5; i<=0.5; i+=0.25) {
+                game.enemyBullets.push(new Bullet(this.x, this.y, pAngle + i, false));
+            }
+        }
+    }
+
+    draw() {
+        // Health Bar
+        const bw = 400;
+        ctx.fillStyle = '#333';
+        ctx.fillRect(game.width/2 - bw/2, 50, bw, 20);
+        ctx.fillStyle = '#ff0044';
+        ctx.fillRect(game.width/2 - bw/2, 50, bw * (this.hp/this.maxHp), 20);
+        ctx.strokeStyle = 'white';
+        ctx.strokeRect(game.width/2 - bw/2, 50, bw, 20);
+
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        ctx.rotate(this.angle);
+        ctx.fillStyle = '#ff0044';
+        // Complex shape
+        for(let i=0; i<4; i++) {
+            ctx.rotate(Math.PI/2);
+            ctx.fillRect(-30, -30, 60, 60);
+            ctx.beginPath(); ctx.moveTo(0, -80); ctx.lineTo(20, -30); ctx.lineTo(-20, -30); ctx.closePath(); ctx.fill();
+        }
+        ctx.restore();
+    }
+}
+
+class Bullet {
+    constructor(x, y, angle, playerOwned) {
+        this.x = x; this.y = y;
+        this.vx = Math.cos(angle) * (playerOwned ? 12 : 5);
+        this.vy = Math.sin(angle) * (playerOwned ? 12 : 5);
+        this.life = 100;
+        this.playerOwned = playerOwned;
+    }
+    update() {
+        this.x += this.vx; this.y += this.vy;
+        this.life--;
+    }
+    draw() {
+        ctx.fillStyle = this.playerOwned ? '#00f2ff' : '#ffea00';
+        ctx.beginPath(); ctx.arc(this.x, this.y, this.playerOwned ? 3 : 5, 0, Math.PI*2); ctx.fill();
+    }
+}
+
+class Friend {
+    constructor() {
+        this.x = Math.random() * game.width;
+        this.y = Math.random() * game.height;
+        this.vx = Math.random() - 0.5;
+        this.vy = Math.random() - 0.5;
+    }
+    update() {
+        this.x += this.vx; this.y += this.vy;
+        if(this.x < 0 || this.x > game.width) this.vx *= -1;
+        if(this.y < 0 || this.y > game.height) this.vy *= -1;
+    }
+    draw() {
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        ctx.rotate(game.tick * 0.02);
+        // Astronaut shape
+        ctx.fillStyle = 'white';
+        ctx.fillRect(-10, -10, 20, 20);
+        ctx.fillStyle = '#333';
+        ctx.fillRect(-6, -8, 12, 6);
+        ctx.strokeStyle = '#fbff00';
+        ctx.strokeRect(-12, -12, 24, 24);
+        ctx.restore();
+    }
+}
+
+class Particle {
+    constructor(x, y, color) {
+        this.x = x; this.y = y;
+        const a = Math.random() * Math.PI * 2;
+        const s = Math.random() * 3;
+        this.vx = Math.cos(a) * s;
+        this.vy = Math.sin(a) * s;
+        this.life = 1.0;
+        this.decay = Math.random() * 0.02 + 0.02;
+        this.color = color;
+    }
+    update() {
+        this.x += this.vx; this.y += this.vy;
+        this.life -= this.decay;
+    }
+    draw() {
+        ctx.globalAlpha = this.life;
+        ctx.fillStyle = this.color;
+        ctx.fillRect(this.x, this.y, 2, 2);
+        ctx.globalAlpha = 1;
+    }
+}
+
+/**
+ * INPUTS
+ */
+const keys = {};
+const mouse = { x:0, y:0, down: false };
+window.onkeydown = (e) => { 
+    keys[e.key] = true; 
+    if(e.key.toLowerCase() === 'p') game.togglePause();
+    if(e.key.toLowerCase() === 'r') location.reload();
+};
+window.onkeyup = (e) => keys[e.key] = false;
+window.onmousemove = (e) => { mouse.x = e.clientX; mouse.y = e.clientY; };
+window.onmousedown = () => mouse.down = true;
+window.onmouseup = () => mouse.down = false;
+
+function dist(x1, y1, x2, y2) { return Math.sqrt((x2-x1)**2 + (y2-y1)**2); }
+
+// Başlat
+game.resize();
+</script>
+</body>
+</html>
